@@ -1,6 +1,6 @@
 import { eq, inArray } from 'drizzle-orm';
 import { db } from '../db.js';
-import { products, orders, orderItems } from '../schema.js';
+import { products, orders, orderItems, users } from '../schema.js';
 import { AppError } from '../middleware/errors.js';
 import type { CreateOrderInput } from '../schemas/orders.schema.js';
 
@@ -16,8 +16,16 @@ export async function getOrderById(id: number) {
   return order;
 }
 
-export async function createOrder({ userId, items }: CreateOrderInput) {
+export async function createOrder({ userId, items: rawItems }: CreateOrderInput) {
+  // Bir xil mahsulot bir necha marta kelsa, miqdorlarni qo'shamiz
+  const merged = new Map<number, number>();
+  for (const i of rawItems) merged.set(i.productId, (merged.get(i.productId) ?? 0) + i.quantity);
+  const items = [...merged].map(([productId, quantity]) => ({ productId, quantity }));
+
   const orderId = await db.transaction(async (tx) => {
+    const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.id, userId));
+    if (!user) throw new AppError('Foydalanuvchi topilmadi', 404);
+
     const found = await tx
       .select()
       .from(products)
@@ -25,6 +33,11 @@ export async function createOrder({ userId, items }: CreateOrderInput) {
 
     if (found.length !== items.length) {
       throw new AppError('Mahsulot topilmadi', 404);
+    }
+
+    const outOfStock = found.filter(p => !p.inStock).map(p => p.name);
+    if (outOfStock.length > 0) {
+      throw new AppError(`Omborda yo'q: ${outOfStock.join(', ')}`, 400);
     }
 
     const priceMap = new Map(found.map(p => [p.id, p.price]));

@@ -25,7 +25,16 @@ export function errorHandler(err: any, req: Request, res: Response, next: NextFu
     return;
   }
 
+  if (err?.type === 'entity.parse.failed') {
+    res.status(400).json({ error: "JSON formati noto'g'ri" });
+    return;
+  }
+
   const code = err.cause?.code;
+  if (code === '23503') {
+    res.status(409).json({ error: "Bu yozuv boshqa ma'lumotlar bilan bog'langan" });
+    return;
+  }
   if (typeof code === 'string' && code.startsWith('23')) {
     res.status(400).json({ error: "Ma'lumot bazaning qoidalariga mos emas" });
     return;
